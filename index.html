@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Camera EXIF Location to Jotform</title>
+  <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; }
+    video, canvas { display: block; margin-top: 1em; max-width: 90vw; }
+    #exifData { margin-top: 1em; font-size: 1.1em; color: #006400;}
+    #photoBtn { margin-top: 1em; padding: 0.5em 2em; font-size: 1em;}
+    #jotformStatus { margin-top: 1em; color: #002090;}
+  </style>
+</head>
+<body>
+  <h2>Take a Photo and Send Location to Jotform</h2>
+  <p>
+    Please allow camera and location access.<br>
+    <b>Before taking a photo, make sure your device location is enabled!</b>
+  </p>
+  <video id="video" autoplay playsinline width="300" height="225"></video>
+  <button id="photoBtn">Take Photo</button>
+  <canvas id="canvas" width="300" height="225" style="display:none;"></canvas>
+  <div id="exifData"></div>
+  <div id="jotformStatus"></div>
+  <script>
+    const jotformUrl = "YOUR_JOTFORM_WEBHOOK_OR_FORM_RECEIVE_URL"; // Replace this with your Jotform endpoint
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const photoBtn = document.getElementById('photoBtn');
+    const exifDiv = document.getElementById('exifData');
+    const jotformStatus = document.getElementById('jotformStatus');
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+      .then(stream => { video.srcObject = stream; })
+      .catch(err => {
+        exifDiv.innerHTML = "<span style='color:#b00;'>Cannot access camera: " + err + "</span>";
+        photoBtn.disabled = true;
+      });
+
+    function toDecimal(coord, ref) {
+      if (!coord) return null;
+      let dec = coord[0] + coord[1] / 60 + coord[2] / 3600;
+      return (ref === "S" || ref === "W") ? -dec : dec;
+    }
+
+    photoBtn.onclick = function() {
+      canvas.style.display = "block";
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(function(blob){
+        EXIF.getData(blob, function() {
+          const lat = EXIF.getTag(this, "GPSLatitude");
+          const latRef = EXIF.getTag(this, "GPSLatitudeRef") || "N";
+          const lon = EXIF.getTag(this, "GPSLongitude");
+          const lonRef = EXIF.getTag(this, "GPSLongitudeRef") || "E";
+          const latitude = toDecimal(lat, latRef);
+          const longitude = toDecimal(lon, lonRef);
+          if (latitude && longitude) {
+            exifDiv.innerHTML = `Location detected: <b>${latitude}, ${longitude}</b><br>Sending to Jotform...`;
+            // Send to Jotform
+            fetch(jotformUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                latitude: latitude,
+                longitude: longitude
+                // Add other fields if needed
+              })
+            })
+            .then(r => {
+              if(r.ok) {
+                jotformStatus.innerHTML = "Location data successfully sent to Jotform.";
+              } else {
+                jotformStatus.innerHTML = "<span style='color:#b00;'>Failed to send data to Jotform.</span>";
+              }
+            })
+            .catch(err => {
+              jotformStatus.innerHTML = "<span style='color:#b00;'>Error sending data: " + err + "</span>";
+            });
+          } else {
+            exifDiv.innerHTML = '<span style="color:#b00;">No location info detected in photo. Please enable location and try again.</span>';
+            jotformStatus.innerHTML = "";
+          }
+        });
+      }, "image/jpeg");
+    };
+  </script>
+</body>
+</html>
